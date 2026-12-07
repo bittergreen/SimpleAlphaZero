@@ -1,5 +1,4 @@
 import math
-
 import numpy as np
 
 
@@ -109,3 +108,48 @@ class MCTS:
         action_probs /= np.sum(action_probs)
 
         return action_probs
+
+
+if __name__ == '__main__':
+    from game import TicTacToe
+
+    tictactoe = TicTacToe()
+    player = 1
+
+    args = {
+        "C": 1.41,
+        "num_searches": 1000
+    }
+    mcts = MCTS(tictactoe, args)
+
+    state = tictactoe.get_initial_state()
+
+    while True:
+        print(state)
+
+        if player == 1:
+            valid_moves = tictactoe.get_valid_moves(state)
+            print("valid moves: ", [i for i in range(tictactoe.action_size) if valid_moves[i] == 1])
+            action = int(input(f"{player}: "))
+
+            if valid_moves[action] != 1:
+                print("Move not valid!")
+                continue
+
+        else:
+            neutral_state = tictactoe.change_perspective(state, player)
+            mcts_probs = mcts.search(neutral_state)
+            action = np.argmax(mcts_probs)
+
+        state = tictactoe.get_next_state(state, action, player)
+
+        value, is_terminated = tictactoe.get_value_and_terminated(state, action)
+        if is_terminated:
+            print(state)
+            if value:
+                print(player, "won")
+            else:
+                print("draw")
+            break
+
+        player = tictactoe.get_opponent(player)
