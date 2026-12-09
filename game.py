@@ -1,7 +1,58 @@
+from abc import ABC, abstractmethod
+
 import numpy as np
 
 
-class TicTacToe:
+class Game(ABC):
+    """Common interface and shared behavior for two-player board games.
+
+    Concrete games expose ``row_count``, ``column_count``, and ``action_size``
+    attributes in addition to implementing the abstract methods below.
+    States and actions are represented in the format expected by that game.
+    """
+
+    @abstractmethod
+    def __repr__(self) -> str:
+        """Return the stable game name used by configuration and model files."""
+
+    @abstractmethod
+    def get_initial_state(self):
+        """Return a new initial state."""
+
+    @abstractmethod
+    def get_next_state(self, state, action: int, player: int):
+        """Apply an action for ``player`` and return the resulting state."""
+
+    @abstractmethod
+    def get_valid_moves(self, state):
+        """Return a mask indicating which actions are legal in ``state``."""
+
+    @abstractmethod
+    def check_win(self, state, action):
+        """Return whether the last action won the game."""
+
+    @abstractmethod
+    def get_encoded_state(self, state):
+        """Encode a game state for the neural network."""
+
+    def get_value_and_terminated(self, state, action):
+        if self.check_win(state, action):
+            return 1, True
+        if np.sum(self.get_valid_moves(state)) == 0:
+            return 0, True
+        return 0, False
+
+    def get_opponent(self, player):
+        return -player
+
+    def get_opponent_value(self, value):
+        return -value
+
+    def change_perspective(self, state, player=-1):
+        return state * player
+
+
+class TicTacToe(Game):
 
     def __init__(self):
         self.row_count = 3
@@ -39,23 +90,6 @@ class TicTacToe:
             or np.sum(np.diag(np.flip(state, axis=0))) == player * self.row_count
         )
 
-    def get_value_and_terminated(self, state, action):
-        if self.check_win(state, action):
-            return 1, True
-        if np.sum(self.get_valid_moves(state)) == 0:
-            return 0, True
-        else:
-            return 0, False
-
-    def get_opponent(self, player):
-        return -player
-
-    def get_opponent_value(self, value):
-        return -value
-
-    def change_perspective(self, state, player=-1):
-        return state * player
-
     def get_encoded_state(self, state):
         encoded_state = np.stack(
             (state == -1, state == 0, state == 1)
@@ -63,7 +97,7 @@ class TicTacToe:
         return encoded_state
 
 
-class ConnectFour:
+class ConnectFour(Game):
 
     def __init__(self):
         self.row_count = 6
@@ -114,23 +148,6 @@ class ConnectFour:
                 or (count(1, 1) + count(-1, -1)) >= self.in_a_row - 1  # top left diagonal
                 or (count(1, -1) + count(-1, 1)) >= self.in_a_row - 1  # top right diagonal
         )
-
-    def get_value_and_terminated(self, state, action):
-        if self.check_win(state, action):
-            return 1, True
-        if np.sum(self.get_valid_moves(state)) == 0:
-            return 0, True
-        else:
-            return 0, False
-
-    def get_opponent(self, player):
-        return -player
-
-    def get_opponent_value(self, value):
-        return -value
-
-    def change_perspective(self, state, player=-1):
-        return state * player
 
     def get_encoded_state(self, state):
         encoded_state = np.stack(
