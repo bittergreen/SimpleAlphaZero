@@ -1,5 +1,6 @@
-import random
 import os
+import random
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F
@@ -7,6 +8,56 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from alpha_mcts import AlphaMCTS
+
+
+def load_latest_checkpoint(model, device, saves_dir="saves"):
+    model_files = [
+        path for path in Path(saves_dir).glob("model_*.pt")
+        if path.stem[6:].isdigit()
+    ]
+
+    # Sort by the iteration number in model_<number>.pt.
+    for path in sorted(model_files, key=lambda item: int(item.stem[6:]), reverse=True):
+        try:
+            model.load_state_dict(torch.load(path, map_location=device))
+            return path
+        except Exception as error:
+            print(f"Could not load {path}: {error}")
+    return None
+
+
+def play_game(alphazero, game):
+    state = game.get_initial_state()
+    player = 1
+    alphazero.model.eval()
+
+    while True:
+        print(state)
+        valid_moves = game.get_valid_moves(state)
+
+        if player == 1:
+            print(f"Available actions: {np.flatnonzero(valid_moves).tolist()}")
+            try:
+                action = int(input("Your move (0-8): "))
+            except ValueError:
+                print("Enter an action number.")
+                continue
+            if action < 0 or action >= game.action_size or not valid_moves[action]:
+                print("That move is not available.")
+                continue
+        else:
+            # Present the board from the model's point of view before searching.
+            neutral_state = game.change_perspective(state, player)
+            action = int(np.argmax(alphazero.mcts.search(neutral_state)))
+            print(f"Model chooses action {action}.")
+
+        state = game.get_next_state(state, action, player)
+        value, is_terminated = game.get_value_and_terminated(state, action)
+        if is_terminated:
+            print(state)
+            print(("You win!" if player == 1 else "The model wins.") if value else "Draw.")
+            return
+        player = game.get_opponent(player)
 
 
 class AlphaZero:
@@ -38,7 +89,10 @@ class AlphaZero:
             neutral_state = self.game.change_perspective(state, player)
             action_probs = self.mcts.search(neutral_state)
             memory.append((neutral_state, action_probs, player))
-            action = np.random.choice(self.game.action_size, p=action_probs)
+            temperature_action_probs = action_probs ** (1 / self.args["temperature"])
+            # Temperature reshapes the distribution, so normalize it again.
+            temperature_action_probs /= temperature_action_probs.sum()
+            action = np.random.choice(self.game.action_size, p=temperature_action_probs)
 
             state = self.game.get_next_state(neutral_state, action, player)
             value, is_terminated = self.game.get_value_and_terminated(state, action)
@@ -107,7 +161,7 @@ if __name__ == '__main__':
 
     tictactoe = TicTacToe()
     model = ResNet(tictactoe, 4, 64)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.001, weight_decay=0.0001)
 
     args = {
         "C": 2,
@@ -116,8 +170,17 @@ if __name__ == '__main__':
         "num_selfPlay_iterations": 500,
         "num_epochs": 4,
         "batch_size": 64,
+        "temperature": 1.25,
+        "dirichlet_epsilon": 0.25,
+        "dirichlet_alpha": 0.3,
     }
 
     alphazero = AlphaZero(model, optimizer, tictactoe, args)
-    alphazero.learn()
+    checkpoint = load_latest_checkpoint(alphazero.model, alphazero.device)
+    if checkpoint is None:
+        print("No readable model checkpoint found. Starting training.")
+        alphazero.learn()
+    else:
+        print(f"Loaded {checkpoint}. You are player 1 (X).")
+        play_game(alphazero, tictactoe)
 
