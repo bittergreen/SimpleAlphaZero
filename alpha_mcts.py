@@ -131,20 +131,17 @@ class AlphaMCTS:
 
 
 if __name__ == '__main__':
-    from game import TicTacToe
+    from config import DEFAULT_GAME, create_game, get_game_config
     from model import ResNet
 
-    tictactoe = TicTacToe()
-    args = {
-        "C": 2,
-        "num_searches": 1000,
-        "dirichlet_epsilon": 0.25,
-        "dirichlet_alpha": 0.3,
-    }
-    model = ResNet(tictactoe, 4, 64)
-    mcts = AlphaMCTS(tictactoe, args, model)
+    game = create_game(DEFAULT_GAME)
+    config = get_game_config(game)
+    model = ResNet(game, **config["model"])
+    args = config["args"]
+    mcts = AlphaMCTS(game, args, model)
+
     def mcts_player(game, state, player):
         neutral_state = game.change_perspective(state, player)
         return int(np.argmax(mcts.search(neutral_state)))
 
-    play_game(tictactoe, {1: human_player, -1: mcts_player})
+    play_game(game, {1: human_player, -1: mcts_player})

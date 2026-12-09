@@ -112,17 +112,14 @@ class MCTS:
 
 
 if __name__ == '__main__':
-    from game import TicTacToe
+    from config import DEFAULT_GAME, create_game, get_game_config
 
-    tictactoe = TicTacToe()
-    args = {
-        "C": 1.41,
-        "num_searches": 1000
-    }
-    mcts = MCTS(tictactoe, args)
+    game = create_game(DEFAULT_GAME)
+    config = get_game_config(game)
+    mcts = MCTS(game, config["args"])
 
     def mcts_player(game, state, player):
         neutral_state = game.change_perspective(state, player)
         return int(np.argmax(mcts.search(neutral_state)))
 
-    play_game(tictactoe, {1: human_player, -1: mcts_player})
+    play_game(game, {1: human_player, -1: mcts_player})

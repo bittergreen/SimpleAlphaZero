@@ -8,17 +8,23 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from alpha_mcts import AlphaMCTS
+from config import DEFAULT_GAME, create_game, get_game_config
 from game_runner import human_player, play_game
 
 
-def load_latest_checkpoint(model, saves_dir="saves"):
+def load_latest_checkpoint(model, game, saves_dir="saves"):
+    prefix = f"model_{game.__repr__()}_"
     model_files = [
-        path for path in Path(saves_dir).glob("model_*.pt")
-        if path.stem[6:].isdigit()
+        path for path in Path(saves_dir).glob(f"{prefix}*.pt")
+        if path.stem.removeprefix(prefix).isdigit()
     ]
 
-    # Sort by the iteration number in model_<number>.pt.
-    for path in sorted(model_files, key=lambda item: int(item.stem[6:]), reverse=True):
+    # Sort by the iteration number in model_<game>_<number>.pt.
+    for path in sorted(
+        model_files,
+        key=lambda item: int(item.stem.removeprefix(prefix)),
+        reverse=True,
+    ):
         try:
             model.load_state_dict(torch.load(path, map_location=model.device))
             return path
@@ -111,32 +117,20 @@ class AlphaZero:
             for epoch in tqdm(range(self.args["num_epochs"]), desc="Training", leave=False):
                 self.train(memory)
 
-            torch.save(self.model.state_dict(), f"saves/model_{iteration}.pt")
-            torch.save(self.optimizer.state_dict(), f"saves/optimizer_{iteration}.pt")
+            torch.save(self.model.state_dict(), f"saves/model_{self.game.__repr__()}_{iteration}.pt")
+            torch.save(self.optimizer.state_dict(), f"saves/optimizer_{self.game.__repr__()}_{iteration}.pt")
 
 
 if __name__ == '__main__':
-    from game import TicTacToe
     from model import ResNet
 
-    tictactoe = TicTacToe()
-    model = ResNet(tictactoe, 4, 64)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001, weight_decay=0.0001)
+    game = create_game(DEFAULT_GAME)
+    config = get_game_config(game)
+    model = ResNet(game, **config["model"])
+    optimizer = torch.optim.Adam(model.parameters(), **config["optimizer"])
 
-    args = {
-        "C": 2,
-        "num_searches": 60,
-        "num_iterations": 3,
-        "num_selfPlay_iterations": 500,
-        "num_epochs": 4,
-        "batch_size": 64,
-        "temperature": 1.25,
-        "dirichlet_epsilon": 0.25,
-        "dirichlet_alpha": 0.3,
-    }
-
-    alphazero = AlphaZero(model, optimizer, tictactoe, args)
-    checkpoint = load_latest_checkpoint(alphazero.model)
+    alphazero = AlphaZero(model, optimizer, game, config["args"])
+    checkpoint = load_latest_checkpoint(alphazero.model, alphazero.game)
     if checkpoint is None:
         print("No readable model checkpoint found. Starting training.")
         alphazero.learn()
@@ -149,7 +143,7 @@ if __name__ == '__main__':
             return int(np.argmax(alphazero.mcts.search(neutral_state)))
 
         play_game(
-            tictactoe,
+            game,
             {1: human_player, -1: model_player},
             {1: "You", -1: "The model"},
         )

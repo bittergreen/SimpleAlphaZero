@@ -9,7 +9,7 @@ class TicTacToe:
         self.action_size = self.row_count * self.column_count
 
     def __repr__(self):
-        return "TicTacToe"
+        return "tictactoe"
 
     def get_initial_state(self):
         return np.zeros([self.row_count, self.column_count])
@@ -72,7 +72,7 @@ class ConnectFour:
         self.in_a_row = 4
 
     def __repr__(self):
-        return "ConnectFour"
+        return "connectfour"
 
     def get_initial_state(self):
         return np.zeros([self.row_count, self.column_count])

@@ -56,6 +56,7 @@ class ResNet(nn.Module):
         value = self.valueHead(x)
         return policy, value
 
+
 class ResBlock(nn.Module):
 
     def __init__(self, num_hidden):
@@ -77,19 +78,21 @@ class ResBlock(nn.Module):
 if __name__ == '__main__':
     import matplotlib.pyplot as plt
     from pathlib import Path
-    from game import TicTacToe
+    from config import DEFAULT_GAME, create_game, get_game_config
 
-    tictactoe = TicTacToe()
-    state = tictactoe.get_initial_state()
-    state = tictactoe.get_next_state(state, 2, -1)
-    state = tictactoe.get_next_state(state, 4, -1)
-    state = tictactoe.get_next_state(state, 6, 1)
-    state = tictactoe.get_next_state(state, 8, 1)
+    game = create_game(DEFAULT_GAME)
+    config = get_game_config(game)
+    state = game.get_initial_state()
 
-    model = ResNet(tictactoe, 4, 64)
+    model = ResNet(game, **config["model"])
+    game_name = game.__repr__()
+    checkpoint_prefix = f"model_{game_name}_"
     checkpoint = max(
-        (path for path in Path("saves").glob("model_*.pt") if path.stem[6:].isdigit()),
-        key=lambda path: int(path.stem[6:]),
+        (
+            path for path in Path("saves").glob(f"{checkpoint_prefix}*.pt")
+            if path.stem.removeprefix(checkpoint_prefix).isdigit()
+        ),
+        key=lambda path: int(path.stem.removeprefix(checkpoint_prefix)),
         default=None,
     )
     if checkpoint:
@@ -100,7 +103,7 @@ if __name__ == '__main__':
 
     # Encode one sample position and inspect the model's value and policy.
     tensor_state = torch.as_tensor(
-        tictactoe.get_encoded_state(state), dtype=torch.float32, device=model.device
+        game.get_encoded_state(state), dtype=torch.float32, device=model.device
     ).unsqueeze(0)
     model.eval()
     with torch.no_grad():
@@ -113,7 +116,7 @@ if __name__ == '__main__':
     print("Policy logits:", policy_logits.squeeze(0).cpu().numpy())
     print("Policy probabilities:", policy)
 
-    plt.bar(range(tictactoe.action_size), policy)
+    plt.bar(range(game.action_size), policy)
     plt.xlabel("Action")
     plt.ylabel("Probability")
     plt.title(f"Policy distribution for {checkpoint.name if checkpoint else 'new ResNet'}")
