@@ -1,6 +1,7 @@
 import math
 import numpy as np
 import torch
+from game_runner import human_player, play_game
 
 
 class AlphaNode:
@@ -135,8 +136,6 @@ if __name__ == '__main__':
     from model import ResNet
 
     tictactoe = TicTacToe()
-    player = 1
-
     args = {
         "C": 2,
         "num_searches": 1000,
@@ -145,35 +144,8 @@ if __name__ == '__main__':
     }
     model = ResNet(tictactoe, 4, 64)
     mcts = AlphaMCTS(tictactoe, args, model)
+    def mcts_player(game, state, player):
+        neutral_state = game.change_perspective(state, player)
+        return int(np.argmax(mcts.search(neutral_state)))
 
-    state = tictactoe.get_initial_state()
-
-    while True:
-        print(state)
-
-        if player == 1:
-            possible_moves = tictactoe.get_valid_moves(state)
-            print("valid moves: ", [i for i in range(tictactoe.action_size) if possible_moves[i] == 1])
-            action = int(input(f"{player}: "))
-
-            if possible_moves[action] != 1:
-                print("Move not valid!")
-                continue
-
-        else:
-            neutral_state = tictactoe.change_perspective(state, player)
-            mcts_probs = mcts.search(neutral_state)
-            action = np.argmax(mcts_probs)
-
-        state = tictactoe.get_next_state(state, action, player)
-
-        cur_value, cur_is_terminated = tictactoe.get_value_and_terminated(state, action)
-        if cur_is_terminated:
-            print(state)
-            if cur_value:
-                print(player, "won")
-            else:
-                print("draw")
-            break
-
-        player = tictactoe.get_opponent(player)
+    play_game(tictactoe, {1: human_player, -1: mcts_player})

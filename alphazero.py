@@ -8,6 +8,7 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from alpha_mcts import AlphaMCTS
+from game_runner import human_player, play_game
 
 
 def load_latest_checkpoint(model, device, saves_dir="saves"):
@@ -24,40 +25,6 @@ def load_latest_checkpoint(model, device, saves_dir="saves"):
         except Exception as error:
             print(f"Could not load {path}: {error}")
     return None
-
-
-def play_game(alphazero, game):
-    state = game.get_initial_state()
-    player = 1
-    alphazero.model.eval()
-
-    while True:
-        print(state)
-        valid_moves = game.get_valid_moves(state)
-
-        if player == 1:
-            print(f"Available actions: {np.flatnonzero(valid_moves).tolist()}")
-            try:
-                action = int(input("Your move (0-8): "))
-            except ValueError:
-                print("Enter an action number.")
-                continue
-            if action < 0 or action >= game.action_size or not valid_moves[action]:
-                print("That move is not available.")
-                continue
-        else:
-            # Present the board from the model's point of view before searching.
-            neutral_state = game.change_perspective(state, player)
-            action = int(np.argmax(alphazero.mcts.search(neutral_state)))
-            print(f"Model chooses action {action}.")
-
-        state = game.get_next_state(state, action, player)
-        value, is_terminated = game.get_value_and_terminated(state, action)
-        if is_terminated:
-            print(state)
-            print(("You win!" if player == 1 else "The model wins.") if value else "Draw.")
-            return
-        player = game.get_opponent(player)
 
 
 class AlphaZero:
@@ -182,5 +149,15 @@ if __name__ == '__main__':
         alphazero.learn()
     else:
         print(f"Loaded {checkpoint}. You are player 1 (X).")
-        play_game(alphazero, tictactoe)
+        alphazero.model.eval()
+
+        def model_player(game, state, player):
+            neutral_state = game.change_perspective(state, player)
+            return int(np.argmax(alphazero.mcts.search(neutral_state)))
+
+        play_game(
+            tictactoe,
+            {1: human_player, -1: model_player},
+            {1: "You", -1: "The model"},
+        )
 
