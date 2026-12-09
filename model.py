@@ -5,9 +5,17 @@ import torch.nn.functional as F
 torch.manual_seed(0)
 
 
+def get_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
 class ResNet(nn.Module):
 
-    def __init__(self, game, num_resBlocks, num_hidden):
+    def __init__(self, game, num_resBlocks, num_hidden, device=None):
         super().__init__()
         self.startBlock = nn.Sequential(
             nn.Conv2d(3, num_hidden, kernel_size=3, padding=1),
@@ -34,6 +42,11 @@ class ResNet(nn.Module):
             nn.Linear(3 * game.row_count * game.column_count, 1),
             nn.Tanh()
         )
+        self.to(device or get_device())
+
+    @property
+    def device(self):
+        return next(self.parameters()).device
 
     def forward(self, x):
         x = self.startBlock(x)
@@ -63,22 +76,45 @@ class ResBlock(nn.Module):
 
 if __name__ == '__main__':
     import matplotlib.pyplot as plt
+    from pathlib import Path
     from game import TicTacToe
 
     tictactoe = TicTacToe()
-
     state = tictactoe.get_initial_state()
-    state = tictactoe.get_next_state(state, 2, 1)
-    state = tictactoe.get_next_state(state, 6, -1)
-    print(state)
-    encoded_state = tictactoe.get_encoded_state(state)
-    print(encoded_state)
+    state = tictactoe.get_next_state(state, 2, -1)
+    state = tictactoe.get_next_state(state, 4, -1)
+    state = tictactoe.get_next_state(state, 6, 1)
+    state = tictactoe.get_next_state(state, 8, 1)
 
-    tensor_state = torch.tensor(encoded_state).unsqueeze(0)
     model = ResNet(tictactoe, 4, 64)
-    policy, value = model(tensor_state)
-    value = value.item()
-    policy = torch.softmax(policy, axis=1).squeeze(0).detach().numpy()
+    checkpoint = max(
+        (path for path in Path("saves").glob("model_*.pt") if path.stem[6:].isdigit()),
+        key=lambda path: int(path.stem[6:]),
+        default=None,
+    )
+    if checkpoint:
+        model.load_state_dict(torch.load(checkpoint, map_location=model.device))
+        print(f"Loaded {checkpoint} on {model.device}.")
+    else:
+        print("No checkpoint found, using a new ResNet.")
+
+    # Encode one sample position and inspect the model's value and policy.
+    tensor_state = torch.as_tensor(
+        tictactoe.get_encoded_state(state), dtype=torch.float32, device=model.device
+    ).unsqueeze(0)
+    model.eval()
+    with torch.no_grad():
+        policy_logits, value = model(tensor_state)
+        policy = torch.softmax(policy_logits, dim=1).squeeze(0).cpu().numpy()
+
+    print("State:")
+    print(state)
+    print("Value:", value.item())
+    print("Policy logits:", policy_logits.squeeze(0).cpu().numpy())
+    print("Policy probabilities:", policy)
 
     plt.bar(range(tictactoe.action_size), policy)
+    plt.xlabel("Action")
+    plt.ylabel("Probability")
+    plt.title(f"Policy distribution for {checkpoint.name if checkpoint else 'new ResNet'}")
     plt.show()

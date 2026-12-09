@@ -66,7 +66,6 @@ class AlphaMCTS:
         self.game = game
         self.args = args
         self.model = model
-        self.device = next(model.parameters()).device
 
     @torch.no_grad()
     def search(self, state):
@@ -77,7 +76,7 @@ class AlphaMCTS:
             torch.as_tensor(
                 self.game.get_encoded_state(state),
                 dtype=torch.float32,
-                device=self.device,
+                device=self.model.device,
             ).unsqueeze(0)
         )
         policy = torch.softmax(policy, 1).squeeze(0).cpu().detach().numpy()
@@ -107,7 +106,7 @@ class AlphaMCTS:
                     torch.as_tensor(
                         self.game.get_encoded_state(node.state),
                         dtype=torch.float32,
-                        device=self.device,
+                        device=self.model.device,
                     ).unsqueeze(0)
                 )
                 policy = torch.softmax(policy, 1).squeeze(0).cpu().detach().numpy()

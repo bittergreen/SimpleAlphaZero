@@ -11,7 +11,7 @@ from alpha_mcts import AlphaMCTS
 from game_runner import human_player, play_game
 
 
-def load_latest_checkpoint(model, device, saves_dir="saves"):
+def load_latest_checkpoint(model, saves_dir="saves"):
     model_files = [
         path for path in Path(saves_dir).glob("model_*.pt")
         if path.stem[6:].isdigit()
@@ -20,7 +20,7 @@ def load_latest_checkpoint(model, device, saves_dir="saves"):
     # Sort by the iteration number in model_<number>.pt.
     for path in sorted(model_files, key=lambda item: int(item.stem[6:]), reverse=True):
         try:
-            model.load_state_dict(torch.load(path, map_location=device))
+            model.load_state_dict(torch.load(path, map_location=model.device))
             return path
         except Exception as error:
             print(f"Could not load {path}: {error}")
@@ -30,19 +30,12 @@ def load_latest_checkpoint(model, device, saves_dir="saves"):
 class AlphaZero:
 
     def __init__(self, model, optimizer, game, args):
-        if torch.cuda.is_available():
-            self.device = torch.device("cuda")
-        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-            self.device = torch.device("mps")
-        else:
-            self.device = torch.device("cpu")
-
-        self.model = model.to(self.device)
+        self.model = model
         self.optimizer = optimizer
         for state in self.optimizer.state.values():
             for key, value in state.items():
                 if isinstance(value, torch.Tensor) and key != "step":
-                    state[key] = value.to(self.device)
+                    state[key] = value.to(self.model.device)
         self.game = game
         self.args = args
         self.mcts = AlphaMCTS(game, args, self.model)
@@ -83,13 +76,13 @@ class AlphaZero:
         for batchIdx in tqdm(batch_starts, desc="Batches", leave=False):
             sample = memory[batchIdx:batchIdx + self.args["batch_size"]]
             state, policy_targets, value_targets = zip(*sample)
-            state = torch.as_tensor(np.asarray(state), dtype=torch.float32, device=self.device)
+            state = torch.as_tensor(np.asarray(state), dtype=torch.float32, device=self.model.device)
             policy_targets = torch.as_tensor(
-                np.asarray(policy_targets), dtype=torch.float32, device=self.device
+                np.asarray(policy_targets), dtype=torch.float32, device=self.model.device
             )
             # turn single numbers of value into [value]
             value_targets = torch.as_tensor(
-                np.asarray(value_targets), dtype=torch.float32, device=self.device
+                np.asarray(value_targets), dtype=torch.float32, device=self.model.device
             ).reshape(-1, 1)
 
             out_policy, out_value = self.model(state)
@@ -143,7 +136,7 @@ if __name__ == '__main__':
     }
 
     alphazero = AlphaZero(model, optimizer, tictactoe, args)
-    checkpoint = load_latest_checkpoint(alphazero.model, alphazero.device)
+    checkpoint = load_latest_checkpoint(alphazero.model)
     if checkpoint is None:
         print("No readable model checkpoint found. Starting training.")
         alphazero.learn()
