@@ -60,7 +60,7 @@ class AlphaZero:
             temperature_action_probs /= temperature_action_probs.sum()
             action = np.random.choice(self.game.action_size, p=temperature_action_probs)
 
-            state = self.game.get_next_state(neutral_state, action, player)
+            state = self.game.get_next_state(state, action, player)
             value, is_terminated = self.game.get_value_and_terminated(state, action)
 
             if is_terminated:
@@ -106,12 +106,16 @@ class AlphaZero:
             memory = []
 
             self.model.eval()
-            for _ in tqdm(
-                range(self.args["num_selfPlay_iterations"]),
+            for start in tqdm(
+                range(0, self.args["num_selfPlay_iterations"], self.args["num_parallel_games"]),
                 desc="Self-play",
                 leave=False,
             ):
-                memory += self.selfPlay()
+                parallel_games = min(
+                    self.args["num_parallel_games"],
+                    self.args["num_selfPlay_iterations"] - start,
+                )
+                memory += self.selfPlayParallel(parallel_games)
 
             self.model.train()
             for epoch in tqdm(range(self.args["num_epochs"]), desc="Training", leave=False):
@@ -119,6 +123,59 @@ class AlphaZero:
 
             torch.save(self.model.state_dict(), f"saves/model_{self.game.__repr__()}_{iteration}.pt")
             torch.save(self.optimizer.state_dict(), f"saves/optimizer_{self.game.__repr__()}_{iteration}.pt")
+
+    def selfPlayParallel(self, num_parallel_games=None):
+        return_memory = []
+        player = 1
+        if num_parallel_games is None:
+            num_parallel_games = self.args["num_parallel_games"]
+        spGames = [SPG(self.game) for _ in range(num_parallel_games)]
+
+        while len(spGames) > 0:
+            states = np.stack([spg.state for spg in spGames])
+            neutral_states = self.game.change_perspective(states, player)
+
+            self.mcts.searchParallel(neutral_states, spGames)
+
+            for i in range(len(spGames))[::-1]:
+                spg = spGames[i]
+                action_probs = np.zeros(self.game.action_size)
+                for child in spg.root.children:
+                    action_probs[child.action_taken] = child.visit_count
+                action_probs /= np.sum(action_probs)
+
+                spg.memory.append((spg.root.state, action_probs, player))
+
+                temperature_action_probs = action_probs ** (1 / self.args["temperature"])
+                # Temperature reshapes the distribution, so normalize it again.
+                temperature_action_probs /= temperature_action_probs.sum()
+                action = np.random.choice(self.game.action_size, p=temperature_action_probs)
+
+                spg.state = self.game.get_next_state(spg.state, action, player)
+                value, is_terminated = self.game.get_value_and_terminated(spg.state, action)
+
+                if is_terminated:
+                    for hist_neutral_state, hist_action_probs, hist_player in spg.memory:
+                        hist_outcome = value if hist_player == player else self.game.get_opponent_value(value)
+                        return_memory.append((
+                            self.game.get_encoded_state(hist_neutral_state),
+                            hist_action_probs,
+                            hist_outcome
+                        ))
+                    del spGames[i]
+
+            player = self.game.get_opponent(player)
+
+        return return_memory
+
+
+class SPG:
+
+    def __init__(self, game):
+        self.state = game.get_initial_state()
+        self.memory = []
+        self.root = None
+        self.node = None
 
 
 if __name__ == '__main__':
