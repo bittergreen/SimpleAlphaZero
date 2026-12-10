@@ -184,7 +184,8 @@ class AlphaMCTS:
                         device=self.model.device,
                     )
                 )
-                policy = torch.softmax(policy, 1).cpu().detach().numpy()
+                policy = torch.softmax(policy, 1).detach().cpu().numpy()
+                value = value.squeeze(-1).detach().cpu().numpy()
 
                 for i, mappingIdx in enumerate(expandable_spGames):
                     node = spGames[mappingIdx].node
