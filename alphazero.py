@@ -184,6 +184,7 @@ if __name__ == '__main__':
     game = create_game(DEFAULT_GAME)
     config = get_game_config(game)
     model = ResNet(game, **config["model"])
+    print(f"Model device: {model.device}")
     optimizer = torch.optim.Adam(model.parameters(), **config["optimizer"])
 
     alphazero = AlphaZero(model, optimizer, game, config["args"])
